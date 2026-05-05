@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# gmail-copy — read HTML on stdin, copy to clipboard as rich text.
+# Paste into Gmail (or any rich-text editor) with Cmd+V to keep hyperlinks/formatting.
+#
+# Usage:
+#   cat email.html | gmail-copy
+#   gmail-copy < email.html
+#   pbpaste | gmail-copy   # if HTML is already in clipboard as plain text
+#
+# Notes:
+#   - macOS only (uses textutil + pbcopy).
+#   - Converts HTML -> RTF and writes the RTF flavor to the pasteboard so Gmail
+#     preserves bold, lists, and <a href> as live links.
+
+set -euo pipefail
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  exit 0
+fi
+
+if [[ -t 0 ]]; then
+  echo "gmail-copy: no input on stdin. Pipe HTML in. See --help." >&2
+  exit 1
+fi
+
+tmp_html="$(mktemp -t gmail-copy.XXXXXX).html"
+tmp_rtf="${tmp_html%.html}.rtf"
+trap 'rm -f "$tmp_html" "$tmp_rtf"' EXIT
+
+cat > "$tmp_html"
+
+# Convert HTML to RTF, then load RTF onto the pasteboard.
+# -inputencoding UTF-8 is critical: without it textutil treats input as
+# MacRoman and mangles →, ·, em-dash, smart quotes, and any non-ASCII chars.
+textutil -convert rtf -inputencoding UTF-8 -encoding UTF-8 -output "$tmp_rtf" "$tmp_html"
+osascript -e "set the clipboard to (read POSIX file \"$tmp_rtf\" as «class RTF »)"
+
+bytes=$(wc -c < "$tmp_html" | tr -d ' ')
+echo "gmail-copy: ${bytes} bytes of HTML on clipboard as rich text. Cmd+V into Gmail." >&2
